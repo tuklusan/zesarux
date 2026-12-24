@@ -4158,8 +4158,10 @@ void other_windows_mid_initialize_raw(void)
 //LPUINT puDeviceID;
 unsigned int puDeviceID;
 DWORD cMidi=1;
-DWORD_PTR dwCallback=NULL;
-DWORD_PTR dwInstance=NULL;
+//DWORD_PTR es un entero, no un puntero: NULL (void*) da error
+//de conversion int-conversion con GCC 14, usar 0
+DWORD_PTR dwCallback=0;
+DWORD_PTR dwInstance=0;
 DWORD fdwOpen=CALLBACK_NULL;
 
 puDeviceID=audio_midi_port; //que dispositivo???
@@ -4186,7 +4188,8 @@ HMIDISTRM out;
 void windows_mid_initialize_raw(void)
 {
 unsigned int device = 0;
-midiStreamOpen(&out, &device, 1, NULL, 0, CALLBACK_NULL);
+//El callback es DWORD_PTR (entero): 0, no NULL (GCC 14)
+midiStreamOpen(&out, &device, 1, 0, 0, CALLBACK_NULL);
 
 midiStreamRestart(out);
 }
