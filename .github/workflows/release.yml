@@ -1,0 +1,84 @@
+name: release-beta
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release.yml', '.github/release-notes-beta-1.0.0.md']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: linux-amd64
+          - os: macos-latest
+            name: macos-arm64
+          - os: windows-latest
+            name: windows-intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux deps
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y gcc make libncurses-dev libssl-dev xorg-dev libpulse-dev libsndfile1-dev libasound2-dev
+      - name: macOS deps
+        if: runner.os == 'macOS'
+        run: brew install libsndfile openssl@3 || true
+      - name: Windows MSYS2
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: >-
+            mingw-w64-x86_64-gcc mingw-w64-x86_64-make mingw-w64-x86_64-SDL mingw-w64-x86_64-libsndfile mingw-w64-x86_64-openssl make
+      - name: Build Unix
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          cd src
+          export CFLAGS="-O3" LDFLAGS="-O3"
+          ./configure --enable-ssl --disable-caca --disable-aa --disable-cursesw --prefix /usr || ./configure --disable-caca --disable-aa --disable-cursesw
+          make -j4
+          ./zesarux --noconfigfile --vo null --ao null --experthelp | grep -m1 enable-external-audio
+      - name: Build Windows
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          cd src
+          ./configure --enable-memptr --enable-visualmem --enable-cpustats || ./configure
+          make -j4
+          ls -la zesarux.exe
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p pkg/zesarux-beta-1.0.0-${{ matrix.name }}
+          cp src/zesarux* pkg/zesarux-beta-1.0.0-${{ matrix.name }}/ 2>/dev/null || true
+          cp src/*.rom pkg/zesarux-beta-1.0.0-${{ matrix.name }}/ 2>/dev/null || true
+          cp -r src/licenses pkg/zesarux-beta-1.0.0-${{ matrix.name }}/ 2>/dev/null || true
+          cp README.md pkg/zesarux-beta-1.0.0-${{ matrix.name }}/ 2>/dev/null || true
+          cd pkg && tar czf ../zesarux-beta-1.0.0-${{ matrix.name }}.tar.gz zesarux-beta-1.0.0-${{ matrix.name }} && ls -la ../*.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zesarux-beta-1.0.0-${{ matrix.name }}
+          path: zesarux-beta-1.0.0-${{ matrix.name }}.tar.gz
+  release:
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - run: ls -la artifacts || true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: beta-1.0.0
+          name: ZEsarUX beta-1.0.0 (tuklusan fork)
+          body_path: .github/release-notes-beta-1.0.0.md
+          prerelease: true
+          files: artifacts/*
