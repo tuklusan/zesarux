@@ -2,7 +2,7 @@ name: release-beta
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/release.yml', '.github/release-notes-beta-1.0.0.md']
+    paths: ['.github/workflows/release.yml', '.github/release-notes-beta-1.0.0.md', 'src/timer.c', 'src/audio/audio.c']
   workflow_dispatch:
 permissions:
   contents: write
