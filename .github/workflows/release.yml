@@ -19,6 +19,7 @@ jobs:
           - os: windows-latest
             name: windows-intel
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Linux deps
@@ -42,20 +43,32 @@ jobs:
           export CFLAGS="-O3" LDFLAGS="-O3"
           ./configure --enable-ssl --disable-caca --disable-aa --disable-cursesw --prefix /usr || ./configure --disable-caca --disable-aa --disable-cursesw
           make -j4
-          ./zesarux --noconfigfile --vo null --ao null --experthelp | grep -m1 enable-external-audio
+          ./zesarux --noconfigfile --vo null --ao null --experthelp > /tmp/experthelp.txt 2>&1 || true
+          grep -m1 enable-external-audio /tmp/experthelp.txt
       - name: Build Windows
         if: runner.os == 'Windows'
         shell: msys2 {0}
         run: |
           cd src
+          sed -i 's/S_NORMAL/ZX_S_NORMAL/g; s/S_ESC/ZX_S_ESC/g; s/S_CSI/ZX_S_CSI/g' zrcp/remote.c
+          cat > mingw_compat.h <<'EOF'
+          #define WIN32_LEAN_AND_MEAN
+          #include <windows.h>
+          int usleep(unsigned int);
+          unsigned int sleep(unsigned int);
+          EOF
+          export CFLAGS="-include ./mingw_compat.h"
           ./configure --enable-memptr --enable-visualmem --enable-cpustats || ./configure
           make -j4
           ls -la zesarux.exe
+          ldd ./zesarux.exe | grep -i '/mingw64/' | awk '{print $3}' | while read dll; do cp -v "$dll" . ; done || true
+          ls -la *.dll || true
       - name: Package
         shell: bash
         run: |
           mkdir -p pkg/zesarux-beta-1.0.0-${{ matrix.name }}
           cp src/zesarux* pkg/zesarux-beta-1.0.0-${{ matrix.name }}/ 2>/dev/null || true
+          cp src/*.dll pkg/zesarux-beta-1.0.0-${{ matrix.name }}/ 2>/dev/null || true
           cp src/*.rom pkg/zesarux-beta-1.0.0-${{ matrix.name }}/ 2>/dev/null || true
           cp -r src/licenses pkg/zesarux-beta-1.0.0-${{ matrix.name }}/ 2>/dev/null || true
           cp README.md pkg/zesarux-beta-1.0.0-${{ matrix.name }}/ 2>/dev/null || true
