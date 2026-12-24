@@ -51,11 +51,14 @@ jobs:
         run: |
           cd src
           sed -i 's/S_NORMAL/ZX_S_NORMAL/g; s/S_ESC/ZX_S_ESC/g; s/S_CSI/ZX_S_CSI/g' zrcp/remote.c
+          sed -i 's|ptm = localtime (&tv\.tv_sec);|{ time_t zx_t = (time_t)tv.tv_sec; ptm = localtime(\&zx_t); }|; s|ptm = localtime (&tv->tv_sec);|{ time_t zx_t = (time_t)tv->tv_sec; ptm = localtime(\&zx_t); }|' debug.c timer.c utils.c
+          sed -i 's|SO_REUSEADDR,&opcion_socket|SO_REUSEADDR,(const char *)\&opcion_socket|' zrcp/remote.c
           cat > mingw_compat.h <<'EOF'
           #define WIN32_LEAN_AND_MEAN
           #include <windows.h>
           int usleep(unsigned int);
           unsigned int sleep(unsigned int);
+          char *mkdtemp(char *);
           EOF
           export CFLAGS="-include ./mingw_compat.h"
           ./configure --enable-memptr --enable-visualmem --enable-cpustats || ./configure
