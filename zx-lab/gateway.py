@@ -174,7 +174,7 @@ class TcpRelay:
     endpoint, accepts on ZXGW_TCP_LISTEN. Incoming -> on_frame(body, via)."""
     def __init__(self, on_frame):
         self.on_frame = on_frame; self.peers = {}; self.lock = threading.Lock()
-        endpoints = {ep for _, _, ep in ROUTES if ep != "blackhole"}
+        endpoints = {ep for _, _, ep in ROUTES if ep != "blackhole" and not ep.startswith("listen:")}
         for ep in endpoints:
             h, p = ep.rsplit(":", 1)
             threading.Thread(target=self._connect, args=(ep, h, int(p)), daemon=True).start()
@@ -207,12 +207,13 @@ class TcpRelay:
     def _listen(self, port):
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        srv.bind(("127.0.0.1", port)); srv.listen(5)
+        srv.bind(("0.0.0.0", port)); srv.listen(5)
         print("TCP relay listen", port, flush=True)
         while True:
             conn, addr = srv.accept()
             threading.Thread(target=self._serve,
-                args=(conn, f"listen:{port}<-{addr[0]}:{addr[1]}"), daemon=True).start()
+                args=(conn, f"listen:{port}<-{addr[0]}:{addr[1]}"),
+                kwargs={"register": f"listen:{port}"}, daemon=True).start()
     def _connect(self, ep, host, port):
         while True:
             try:

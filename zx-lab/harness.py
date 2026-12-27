@@ -10,7 +10,7 @@ CAPS, SYM = 135, 136  # UTIL_KEY_CAPS_SHIFT, UTIL_KEY_ALT_L (=symbol shift)
 
 class Spec:
     def __init__(self, name):
-        self.name = name; self.port = PORTS[name]
+        self.name = name; self.port = int(os.environ.get("ZXLAB_ZRCP", PORTS[name]))
         self.s = socket.create_connection(("127.0.0.1", self.port), timeout=10)
         self.s.settimeout(0.5); self.drain()
     def drain(self):
