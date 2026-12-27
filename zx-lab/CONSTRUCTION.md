@@ -81,12 +81,15 @@ timeout-minutes 14. Budget: checkout+Tailscale ~1 min,
 apt ~1 min, download ZEsarUX ~15 s, peer wait <=5 min
 (usually <1), node sequence <=10 min (timeout 600 s):
 B SAVE -> A LOAD+RUN 100, A SAVE -> B LOAD+RUN 100,
-phase sync TCP 10102. Exit 0 both
-jobs = cross-runner relay proven both directions. Logs as
-artifacts either way. Falldown/Tardigrade single-block
-transfer is local-lab proven; cross-node game phase adds
-gateway file serving of the payload (ZXGW_FILES_DIR) once
-relay proof passes — do not claim it before that run.
+then game phases: Falldown Forever 1026B single ROM block
+B->A, then A->B. Gateway decodes ROM cassette block from its
+Spectrum (type10 relay body), TCP relays, far gateway
+re-emits ROM block to its Spectrum; slow ACK returns.
+Receiver staging byte-identical (sha256 bdbd99d20d53a045...)
+and game running (PC in 34048..35044) required. Phase sync
+TCP 10102. Exit 0 both jobs = relay + game LOAD proven both
+directions. Local two-node loopback game-only RESULT OK both
+2026-12-28; cross-runner run #4 SUCCESS (below).
 
 Terms: bounded CI test of repo software, exits when done;
 not a long-running service (6 h hosted cap).
@@ -139,8 +142,15 @@ not a long-running service (6 h hosted cap).
   directions proven. Evidence: runner-lab/evidence/
   run-52163720167-evidence.png (rendered from GitHub API data;
   browser screenshot not captured) + run URL above.
-  NOT yet proven cross-runner: Falldown/game single-block
-  (local-lab proven only).
+  Game phase added after run #3, locally proven.
+- Run #4 52178196342 SUCCESS 2026-12-27 22:03:06-22:11:13Z
+  (~8 min, inside 14-min budget), both jobs success, artifacts
+  zx-node-a-logs 2237B / zx-node-b-logs 2229B. Node exit 0 both
+  sides = prog phases plus Falldown Forever 1026B single ROM
+  block B->A and A->B through gateways over Tailscale, receiver
+  staging byte-identical (sha256 bdbd99d20d53a045...) and game
+  running (PC in 34048..35044). Cross-runner game LOAD proven.
+  https://github.com/tuklusan/zesarux/actions/runs/52178196342
 
 Tailscale setup actually used: free account, policy tagOwners
 tag:ci=[autogroup:admin], default grant *->* (covers
