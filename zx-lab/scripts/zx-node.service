@@ -1,0 +1,12 @@
+[Unit]
+Description=zx-networking node (proof sequence; replace with serve loop for permanent)
+After=network-online.target tailscaled.service
+[Service]
+# Set ROLE/PEER per machine: a zx-b  or  b zx-a
+Environment=ROLE=a PEER=zx-b
+WorkingDirectory=/opt/zesarux/zx-lab
+ExecStart=/usr/bin/python3 /opt/zesarux/zx-lab/node.py ${ROLE} ${PEER}
+Restart=no
+TimeoutStopSec=10
+[Install]
+WantedBy=multi-user.target
