@@ -103,25 +103,68 @@ class Audio:
         with self.txlock:
             self.play.stdin.write(bytes(out)); self.play.stdin.flush()
     def bits(self):
+        # Yields slow-frame bits (int) and ROM cassette bodies (bytes,
+        # type 10: dst4 src4 10 seq len16le payload). ROM pulses at
+        # 31200Hz: pilot 2168T~=19 samples, sync 667/735T~=6,
+        # 0 half 855T~=8, 1 half 1710T~=15. Slow pulses >=62 samples.
         if self.cap is None: return
-        buf = b""; state = 0; count = 0
+        state = None; count = 0
+        pilot = 0; rom = None; half = None; byte = 0; nbits = 0; sync = 0
         while True:
             chunk = self.cap.stdout.read(4096)
             if not chunk: return
             s = struct.unpack("<%dh" % (len(chunk) // 2), chunk)
             for v in s:
                 hi = v > 0
-                if hi and state == 0: state = 1; count = 1
-                elif hi and state == 1: count += 1
-                elif not hi and state == 1:
-                    state = 0
-                    ms = count * 1000.0 / RATE
+                if state is None: state = hi; count = 1; continue
+                if hi == state: count += 1; continue
+                # completed run: level=state, length=count
+                lvl, n = state, count; state = hi; count = 1
+                if lvl and n >= 31:  # slow high pulse 2/4ms
+                    ms = n * 1000.0 / RATE
                     if ms >= 1.0:
                         yield 1 if ms >= 3.0 else 0
+                    pilot = 0; rom = None; sync = 0; continue
+                if n >= 40:  # slow low gap / idle: reset ROM hunt
+                    pilot = 0; rom = None; sync = 0; continue
+                if rom is None:
+                    if sync == 1:
+                        if 3 <= n <= 10:  # second sync pulse
+                            rom = bytearray(); half = None; byte = 0; nbits = 0
+                        sync = 0; pilot = 0
+                    elif 13 <= n <= 27:
+                        pilot += 1
+                    elif pilot > 100 and 3 <= n <= 10:
+                        sync = 1
+                    else:
+                        pilot = 0
+                    continue
+                # ROM data: pairs of half-pulses
+                if half is None: half = n; continue
+                bit = 1 if half + n >= 23 else 0; half = None
+                byte = (byte << 1) | bit; nbits += 1
+                if nbits < 8: continue
+                rom.append(byte); byte = 0; nbits = 0
+                if len(rom) == 1 and rom[0] != 0xFF:
+                    rom = None; pilot = 0; continue
+                if len(rom) >= 13:
+                    plen = rom[11] | (rom[12] << 8)  # hdr len at 1+10
+                    if plen > 8192:
+                        rom = None; pilot = 0; continue
+                    if len(rom) == 1 + 16 + plen + 1:
+                        x = 0
+                        for b in rom: x ^= b
+                        if x == 0:
+                            hdr, payload = bytes(rom[1:17]), bytes(rom[17:17 + plen])
+                            yield (hdr[:4] + hdr[4:8] + bytes([10, hdr[9]])
+                                   + struct.pack("<H", plen) + payload)
+                        rom = None; pilot = 0
 
 def frames(audio):
     shift = 0; nbits = 0; cur = None; need = 0
     for bit in audio.bits():
+        if isinstance(bit, bytes):  # ROM cassette body, relay as-is
+            yield bit; cur = None; shift = 0; continue
         if cur is None:
             shift = ((shift << 1) | bit) & 0xFFFFFF
             if shift == 0xAAAAD5:
@@ -292,9 +335,13 @@ class Gateway:
                 self.pending.append(item)  # not our ACK: handle later
         return False
     def handle(self, body, ingress, via):
-        dst, src, typ, s, ln = body[:4], body[4:8], body[8], body[9], body[10]
-        payload = body[11:11 + ln]
-        print(f"RX ep{ingress} via{via} type{typ} dst{ip(dst)} src{ip(src)} seq{s} {payload!r}", flush=True)
+        dst, src, typ, s = body[:4], body[4:8], body[8], body[9]
+        if typ == 10:  # ROM cassette block, len16le
+            ln = struct.unpack("<H", body[10:12])[0]; payload = body[12:12 + ln]
+        else:
+            ln = body[10]; payload = body[11:11 + ln]
+        print(f"RX ep{ingress} via{via} type{typ} dst{ip(dst)} src{ip(src)} seq{s} len{ln}"
+              + ("" if typ == 10 else f" {payload!r}"), flush=True)
         if ingress is not None and src != GW:
             if self.local.get(src) != ingress:
                 self.local[src] = ingress
@@ -310,7 +357,10 @@ class Gateway:
             if e == ingress:
                 print(f"dst {ip(dst)} on same ep{ingress}, dropped", flush=True); return
             print(f"bridge ep{ingress}->ep{e} dst{ip(dst)} type{typ}", flush=True)
-            self.eps[e].tx(frame(dst, src, typ, s, payload))
+            if typ == 10:
+                self.eps[e].tx_rom(dst, src, s, payload)
+            else:
+                self.eps[e].tx(frame(dst, src, typ, s, payload))
             return
         ep = route_lookup(dst)
         if ep is None:

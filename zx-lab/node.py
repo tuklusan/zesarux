@@ -11,7 +11,7 @@ or HELLO FROM PROG A / PROG A RAN OK) and SAVE DONE seen.
 Portable: same script on GitHub runner or Oracle VM; only the
 peer address and ZESARUX binary path change (env ZESARUX).
 """
-import base64, glob, os, socket, subprocess, sys, time, signal
+import base64, glob, hashlib, os, socket, struct, subprocess, sys, time, signal
 LAB = os.path.dirname(os.path.abspath(__file__))
 for b64 in glob.glob(os.path.join(LAB, "**", "*.b64"), recursive=True):
     out = b64[:-4]
@@ -114,13 +114,80 @@ def load_and_run(tap,hello,ran,ready_tok=None):
     print(ROLE,"run screen:\n",scr,flush=True)
     if hello not in scr or ran not in scr:
         ok=False; print(ROLE,"FAIL missing",hello,"/",ran,flush=True)
+def game_payload():
+    d=open(os.path.join(LAB,"games","FalldownForever.tap"),"rb").read()
+    i=0; out=b""
+    while i<len(d):
+        ln=struct.unpack("<H",d[i:i+2])[0]; blk=d[i+2:i+2+ln]; i+=2+ln
+        if blk[0]==0xFF: out+=blk[1:-1]
+    return out
+GAME=game_payload()
+def write_mem(addr,data):
+    for i in range(0,len(data),2048):
+        spec.cmd(f"write-memory-raw {addr+i} {data[i:i+2048].hex()}",0.4)
+def read_mem(addr,n):
+    out=[]
+    while n>0:
+        k=min(n,1024); out+=spec.mem(addr,k); addr+=k; n-=k
+    return bytes(out)
+def game_params(own,dst):
+    total=len(GAME)
+    write_mem(34800,bytes([total&255,total>>8,own,dst,0,0,0,0,16,8,0,0,0,0x20,0x03]))
+def game_send(own,dst):
+    global ok
+    print(ROLE,"game send Falldown",len(GAME),"sha256",hashlib.sha256(GAME).hexdigest()[:16],flush=True)
+    spec.load(os.path.join("basic","rombulk-send.tap"),run=False)
+    game_params(own,dst); write_mem(44000,GAME)
+    t0=time.time(); spec.keys_ascii([82,13])
+    scr=spec.wait_ocr("ROM SEND DONE",240)
+    print(ROLE,"game send screen:\n",scr,flush=True)
+    print(ROLE,"game send elapsed",round(time.time()-t0,1),flush=True)
+    if "ROM SEND DONE" not in scr: ok=False; print(ROLE,"FAIL game send",flush=True)
+def game_recv(own,dst,ready_tok):
+    global ok
+    print(ROLE,"game recv Falldown",len(GAME),flush=True)
+    spec.load(os.path.join("basic","romgame-recv-falldown.tap"),run=False)
+    game_params(own,dst); write_mem(44000,bytes(len(GAME)))
+    send_tok(ready_tok); t0=time.time(); spec.keys_ascii([82,13])
+    got=b""; pc=0
+    while time.time()-t0<240:
+        time.sleep(3)
+        got=read_mem(44000,len(GAME))
+        if got==GAME: break
+    el=time.time()-t0
+    print(ROLE,"game recv elapsed",round(el,1),"byte-identical",got==GAME,
+          "sha256",hashlib.sha256(got).hexdigest()[:16],flush=True)
+    if got!=GAME: ok=False; print(ROLE,"FAIL game recv mismatch",flush=True); return
+    # receiver copies code to 34048 and USRs 34271; verify running
+    for _ in range(60):
+        regs=spec.cmd("get-registers",0.3)
+        pc=int(regs.split("PC=")[1][:4],16) if "PC=" in regs else 0
+        if 34048<=pc<=35044: break
+        time.sleep(1)
+    code=read_mem(34048,997)
+    print(ROLE,"game running PC",hex(pc),"code@34048 identical",code==GAME[29:],
+          "OCR",spec.ocr()[:200].replace("\n"," | "),flush=True)
+    if not (34048<=pc<=35044):
+        ok=False; print(ROLE,"FAIL game not running",flush=True)
 try:
-    if ROLE=="b":
+    if os.environ.get("ZXLAB_GAME_ONLY"):
+        if ROLE=="b":
+            wait_tok("A_GAME_RECV_READY"); game_send(3,2); wait_tok("A_GAME_DONE")
+            game_recv(3,2,"B_GAME_RECV_READY"); send_tok("B_GAME_DONE")
+        else:
+            game_recv(2,3,"A_GAME_RECV_READY"); send_tok("A_GAME_DONE")
+            wait_tok("B_GAME_RECV_READY"); game_send(2,3); wait_tok("B_GAME_DONE")
+    elif ROLE=="b":
         wait_tok("A_LOAD_READY")
         phase("relay-save-b.tap","SAVE DONE")          # phase1 B SAVE
         wait_tok("A_PHASE1_DONE")
         load_and_run("relay-load-b.tap","HELLO FROM PROG A","PROG A RAN OK",ready_tok="B_LOAD_READY")  # phase2 B LOAD
         send_tok("B_PHASE2_DONE")
+        wait_tok("A_GAME_RECV_READY")
+        game_send(3,2)                                  # phase3 B game -> A
+        wait_tok("A_GAME_DONE")
+        game_recv(3,2,"B_GAME_RECV_READY")              # phase4 A game -> B
+        send_tok("B_GAME_DONE")
     else:
         # start LOAD in background? LOAD blocks in Spectrum, harness only loads tap;
         # signal ready just before running load tap via load_and_run sequence:
@@ -140,6 +207,11 @@ try:
         wait_tok("B_LOAD_READY")
         phase("relay-save-a.tap","SAVE DONE")          # phase2 A SAVE
         wait_tok("B_PHASE2_DONE")
+        game_recv(2,3,"A_GAME_RECV_READY")              # phase3 B game -> A
+        send_tok("A_GAME_DONE")
+        wait_tok("B_GAME_RECV_READY")
+        game_send(2,3)                                  # phase4 A game -> B
+        wait_tok("B_GAME_DONE")
 except Exception as e:
     ok=False; print(ROLE,"EXCEPTION",repr(e),flush=True)
 print(ROLE,"RESULT","OK" if ok else "FAIL",flush=True)
