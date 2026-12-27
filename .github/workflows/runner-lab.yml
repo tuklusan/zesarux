@@ -1,0 +1,55 @@
+name: zx-runner-lab
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  node:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - role: a
+            peer: zx-b
+          - role: b
+            peer: zx-a
+    runs-on: ubuntu-slim
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tailscale join (ephemeral)
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          hostname: zx-${{ matrix.role }}
+      - name: Packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq pulseaudio libpulse0 libsndfile1 > /dev/null
+      - name: Patched ZEsarUX
+        run: |
+          curl -sL -o /tmp/zx.tar.gz https://github.com/tuklusan/zesarux/releases/download/beta-1.0.0/zesarux-beta-1.0.0-linux-amd64.tar.gz
+          mkdir -p /tmp/zx && tar xzf /tmp/zx.tar.gz -C /tmp/zx
+          cp "$(find /tmp/zx -name zesarux -type f | head -1)" zx-lab/zesarux
+          cp /tmp/zx/*/*.rom zx-lab/ 2>/dev/null || cp /tmp/zx/*/*/*.rom zx-lab/ 2>/dev/null || true
+          chmod +x zx-lab/zesarux
+          ./zx-lab/zesarux --noconfigfile --vo null --ao null --experthelp > /tmp/help.txt 2>&1 || true
+          grep -m1 enable-external-audio /tmp/help.txt
+      - name: Wait for peer
+        run: |
+          for i in $(seq 1 60); do
+            tailscale ping -c 1 --timeout 2s ${{ matrix.peer }} && break || sleep 5
+          done
+          tailscale status
+      - name: Run node
+        run: |
+          cd zx-lab
+          timeout 600 python3 node.py ${{ matrix.role }} ${{ matrix.peer }}
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zx-node-${{ matrix.role }}-logs
+          path: zx-lab/logs/
