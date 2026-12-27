@@ -1,0 +1,6 @@
+10 POKE 34523,6: RANDOMIZE USR 32768
+20 FORMAT "n";"10.0.0.2"
+30 OPEN #4;"n";"10.0.0.1"
+40 PRINT #4;"GET:prog"
+50 CLOSE #4
+60 LOAD *"n";"10.0.0.1";"prog"
