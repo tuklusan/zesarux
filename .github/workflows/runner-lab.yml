@@ -13,10 +13,19 @@ jobs:
             peer: zx-b
           - role: b
             peer: zx-a
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-latest
     timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
+      - name: Check Tailscale secrets
+        env:
+          CID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          SEC: ${{ secrets.TS_OAUTH_SECRET }}
+        run: |
+          echo "CID length: ${#CID}"
+          echo "SEC length: ${#SEC}"
+          test -n "$CID"
+          test -n "$SEC"
       - name: Tailscale join (ephemeral)
         uses: tailscale/github-action@v3
         with:
