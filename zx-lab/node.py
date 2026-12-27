@@ -11,8 +11,12 @@ or HELLO FROM PROG A / PROG A RAN OK) and SAVE DONE seen.
 Portable: same script on GitHub runner or Oracle VM; only the
 peer address and ZESARUX binary path change (env ZESARUX).
 """
-import os, subprocess, sys, time, signal
+import base64, glob, os, subprocess, sys, time, signal
 LAB = os.path.dirname(os.path.abspath(__file__))
+for b64 in glob.glob(os.path.join(LAB, "**", "*.b64"), recursive=True):
+    out = b64[:-4]
+    if not os.path.exists(out):
+        open(out, "wb").write(base64.b64decode(open(b64).read()))
 ROLE, PEER = sys.argv[1], sys.argv[2]
 ZESARUX = os.environ.get("ZESARUX", os.path.join(LAB, "zesarux"))
 RUN = os.path.join(LAB, "run"); LOGS = os.path.join(LAB, "logs")
